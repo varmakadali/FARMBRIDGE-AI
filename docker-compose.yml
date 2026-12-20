@@ -4,7 +4,9 @@ services:
     ports:
       - "8000:8000"
     environment:
-      DATABASE_URL: sqlite:///./farmbridge.db
+      DATABASE_URL: sqlite:////data/farmbridge.db
+    volumes:
+      - ./backend/data:/data
   frontend:
     build: ./frontend
     ports:

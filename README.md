@@ -1,16 +1,36 @@
 # FarmBridge AI
 
-A direct farmer-to-consumer marketplace MVP built with React, Vite, FastAPI, and an SQLite-ready architecture.
+A direct farmer-to-consumer marketplace MVP built with React, Vite, FastAPI, SQLAlchemy, and Docker Compose.
 
-## Features
+## What is implemented
 
-- Responsive crop marketplace
-- Crop and location search
-- Save/favorite listings
-- Telugu/English language control
-- Market price insight panel
-- FastAPI listing, price, health, and dashboard endpoints
-- Docker Compose setup
+- Responsive crop marketplace UI
+- English/Telugu language toggle
+- Crop-name and location search
+- Crop card and saved/favorite controls
+- Market-price insight panel
+- FastAPI health check
+- SQLite-backed crop and farmer records
+- Average crop-price and suggested-price range endpoints
+- Demo marketplace dashboard metrics
+
+## Technology stack
+
+| Area | Technology |
+| --- | --- |
+| Frontend | React 18, Vite 5, Lucide icons |
+| Backend | FastAPI, Pydantic, Uvicorn |
+| Data | SQLAlchemy with SQLite persistence by default |
+| Deployment | Docker and Docker Compose |
+
+## Project structure
+
+```text
+frontend/   React marketplace interface
+backend/    FastAPI application and SQLite database
+  app/      API routes, database setup, and farmer/crop models
+docker-compose.yml
+```
 
 ## Run locally
 
@@ -34,14 +54,55 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 
-API docs: `http://localhost:8000/docs`
+Open the API documentation at `http://localhost:8000/docs`.
+By default, the SQLite database is created as `backend/farmbridge.db`.
 
-## Docker
+## Run with Docker Compose
 
 ```powershell
 docker compose up --build
 ```
 
-## Next implementation steps
+- Frontend: `http://localhost:5173`
+- Backend: `http://localhost:8000`
+- API documentation: `http://localhost:8000/docs`
+- SQLite data is persisted under `backend/data/` on the host.
 
-Replace demo data and estimates with PostgreSQL models, authenticated user flows, trained price/demand models, matching logic, computer vision grading, route optimization, and LLM/RAG assistant integration.
+## API endpoints
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| GET | `/api/v1/health` | Health check |
+| GET | `/api/v1/listings` | Search and list crops |
+| POST | `/api/v1/listings` | Create a crop listing |
+| GET | `/api/v1/prices/{crop}` | Get demo average and suggested price range |
+| GET | `/api/v1/dashboard` | Get demo marketplace metrics |
+
+Example listing request:
+
+```json
+{
+  "name": "Rice",
+  "location": "Vijayawada, AP",
+  "quantity_kg": 5000,
+  "price_per_kg": 42,
+  "seller": "Krishna Farms"
+}
+```
+
+## Current limitations
+
+- Frontend crop cards use demo data rather than live backend listings.
+- No authentication or payment flow is implemented.
+- Market prices and dashboard metrics are demo values.
+- Set `DATABASE_URL` to use a PostgreSQL connection instead of SQLite.
+
+## Planned improvements
+
+- Add farmer, buyer, and admin authentication
+- Connect the React UI to backend APIs
+- Add trained price and demand prediction models
+- Add crop matching and order management
+- Add computer-vision crop grading
+- Add route and delivery optimization
+- Add an LLM/RAG farming assistant
