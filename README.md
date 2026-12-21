@@ -11,7 +11,9 @@ A direct farmer-to-consumer marketplace MVP built with React, Vite, FastAPI, SQL
 - Market-price insight panel
 - FastAPI health check
 - SQLite-backed crop, farmer, buyer, and order records
-- Farmer and buyer registration with password-based login
+- Secure farmer and buyer registration with PBKDF2 password hashing
+- JWT login sessions and role-based route access
+- Farmer-owned crop operations and buyer-owned order operations
 - Stock-aware order placement and order/delivery/payment status updates
 - Live React marketplace integration
 - Database row counts and inventory dashboard metrics
@@ -83,8 +85,11 @@ docker compose up --build
 | POST | `/api/v1/buyers` | Register a buyer |
 | POST | `/api/v1/auth/farmer/register` | Register a farmer account |
 | POST | `/api/v1/auth/buyer/register` | Register a buyer account |
-| POST | `/api/v1/auth/login` | Login as farmer or buyer |
-| POST | `/api/v1/orders` | Place an order and reduce available crop stock |
+| POST | `/api/v1/auth/login` | Login as farmer or buyer and receive a JWT |
+| GET | `/api/v1/me` | Read the authenticated JWT identity |
+| PATCH | `/api/v1/listings/{crop_id}` | Farmer updates an owned crop listing |
+| DELETE | `/api/v1/listings/{crop_id}` | Farmer deletes an owned crop without orders |
+| POST | `/api/v1/orders` | Buyer places an order and reduces available crop stock |
 | GET | `/api/v1/orders` | List orders |
 | PATCH | `/api/v1/orders/{order_id}/status` | Update order, delivery, or payment status |
 | GET | `/api/v1/ai/prices/{crop}` | Database-backed price intelligence |

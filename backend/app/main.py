@@ -1,6 +1,8 @@
+import os
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select, text, update
@@ -113,7 +115,16 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="FarmBridge AI", version="0.1.0", lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+
+
+bearer_scheme = HTTPBearer(auto_error=False)
+
+allowed_origins = [
+    origin.strip()
+    for origin in os.getenv("CORS_ORIGINS", "http://127.0.0.1:5173,http://localhost:5173").split(",")
+    if origin.strip()
+]
+app.add_middleware(CORSMiddleware, allow_origins=allowed_origins, allow_credentials=True, allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"], allow_headers=["Authorization", "Content-Type"])
 
 
 class CropListing(BaseModel):
@@ -150,15 +161,14 @@ class LoginRequest(BaseModel):
 
 
 class OrderRequest(BaseModel):
-    buyer_id: int = Field(gt=0)
     crop_id: int = Field(gt=0)
     quantity_kg: float = Field(gt=0)
 
 
 class OrderStatusRequest(BaseModel):
-    status: str | None = None
-    delivery_status: str | None = None
-    payment_status: str | None = None
+    status: str | None = Field(default=None, pattern=r"^(placed|confirmed|completed|cancelled)$")
+    delivery_status: str | None = Field(default=None, pattern=r"^(pending|preparing|shipped|delivered|cancelled)$")
+    payment_status: str | None = Field(default=None, pattern=r"^(pending|paid|refunded|failed)$")
 
 
 class AssistantRequest(BaseModel):
@@ -167,6 +177,11 @@ class AssistantRequest(BaseModel):
 
 class CropInspectionRequest(BaseModel):
     image_url: str = ""
+
+
+class CropUpdate(BaseModel):
+    quantity_kg: float | None = Field(default=None, gt=0)
+    price_per_kg: float | None = Field(default=None, gt=0)
 
 
 def get_listing_response(crop: Crop):
@@ -185,14 +200,21 @@ def get_db():
         yield db
 
 
-def current_identity(authorization: str = Header(default="")):
-    scheme, _, token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not token:
+def current_identity(credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme)):
+    if credentials is None:
         raise HTTPException(status_code=401, detail="Authentication required")
-    payload = decode_token(token)
+    payload = decode_token(credentials.credentials)
     if not payload:
         raise HTTPException(status_code=401, detail="Invalid or expired session")
     return payload
+
+
+def require_role(role: str):
+    def dependency(identity: dict = Depends(current_identity)):
+        if identity.get("role") != role:
+            raise HTTPException(status_code=403, detail=f"{role.title()} access required")
+        return identity
+    return dependency
 
 
 @app.get("/api/v1/health")
@@ -213,17 +235,14 @@ def get_listings(search: str = "", db: Session = Depends(get_db)):
 
 
 @app.post("/api/v1/listings", status_code=201)
-def create_listing(payload: CropListing, db: Session = Depends(get_db)):
-    farmer = db.scalar(
-        select(Farmer).where(
-            Farmer.name == payload.seller,
-            Farmer.location == payload.location,
-        )
-    )
+def create_listing(
+    payload: CropListing,
+    db: Session = Depends(get_db),
+    identity: dict = Depends(require_role("farmer")),
+):
+    farmer = db.get(Farmer, int(identity["sub"]))
     if farmer is None:
-        farmer = Farmer(name=payload.seller, location=payload.location)
-        db.add(farmer)
-        db.flush()
+        raise HTTPException(status_code=401, detail="Farmer account not found")
 
     crop = Crop(
         name=payload.name,
@@ -236,6 +255,44 @@ def create_listing(payload: CropListing, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(crop)
     return get_listing_response(crop)
+
+
+@app.patch("/api/v1/listings/{crop_id}")
+def update_listing(
+    crop_id: int,
+    payload: CropUpdate,
+    db: Session = Depends(get_db),
+    identity: dict = Depends(require_role("farmer")),
+):
+    crop = db.get(Crop, crop_id)
+    if crop is None:
+        raise HTTPException(status_code=404, detail="Crop not found")
+    if crop.farmer_id != int(identity["sub"]):
+        raise HTTPException(status_code=403, detail="You do not own this crop")
+    if payload.quantity_kg is not None:
+        crop.quantity_kg = payload.quantity_kg
+    if payload.price_per_kg is not None:
+        crop.price_per_kg = payload.price_per_kg
+    db.commit()
+    db.refresh(crop)
+    return get_listing_response(crop)
+
+
+@app.delete("/api/v1/listings/{crop_id}", status_code=204)
+def delete_listing(
+    crop_id: int,
+    db: Session = Depends(get_db),
+    identity: dict = Depends(require_role("farmer")),
+):
+    crop = db.get(Crop, crop_id)
+    if crop is None:
+        raise HTTPException(status_code=404, detail="Crop not found")
+    if crop.farmer_id != int(identity["sub"]):
+        raise HTTPException(status_code=403, detail="You do not own this crop")
+    if crop.orders:
+        raise HTTPException(status_code=409, detail="Cannot delete a crop that has orders")
+    db.delete(crop)
+    db.commit()
 
 
 @app.post("/api/v1/buyers", status_code=201)
@@ -299,8 +356,12 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
 
 
 @app.post("/api/v1/orders", status_code=201)
-def place_order(payload: OrderRequest, db: Session = Depends(get_db)):
-    buyer = db.get(Buyer, payload.buyer_id)
+def place_order(
+    payload: OrderRequest,
+    db: Session = Depends(get_db),
+    identity: dict = Depends(require_role("buyer")),
+):
+    buyer = db.get(Buyer, int(identity["sub"]))
     if buyer is None:
         raise HTTPException(status_code=404, detail="Buyer not found")
 
@@ -344,8 +405,18 @@ def place_order(payload: OrderRequest, db: Session = Depends(get_db)):
 
 
 @app.get("/api/v1/orders")
-def list_orders(db: Session = Depends(get_db)):
-    orders = db.scalars(select(Order).order_by(Order.created_at.desc())).all()
+def list_orders(
+    db: Session = Depends(get_db),
+    identity: dict = Depends(current_identity),
+):
+    statement = select(Order).order_by(Order.created_at.desc())
+    if identity["role"] == "buyer":
+        statement = statement.where(Order.buyer_id == int(identity["sub"]))
+    elif identity["role"] == "farmer":
+        statement = statement.join(Crop).where(Crop.farmer_id == int(identity["sub"]))
+    else:
+        raise HTTPException(status_code=403, detail="Access denied")
+    orders = db.scalars(statement).all()
     return [{
         "id": order.id,
         "buyer_id": order.buyer_id,
@@ -362,10 +433,18 @@ def list_orders(db: Session = Depends(get_db)):
 
 
 @app.patch("/api/v1/orders/{order_id}/status")
-def update_order_status(order_id: int, payload: OrderStatusRequest, db: Session = Depends(get_db)):
+def update_order_status(
+    order_id: int,
+    payload: OrderStatusRequest,
+    db: Session = Depends(get_db),
+    identity: dict = Depends(require_role("farmer")),
+):
     order = db.get(Order, order_id)
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
+    crop = db.get(Crop, order.crop_id)
+    if crop is None or crop.farmer_id != int(identity["sub"]):
+        raise HTTPException(status_code=403, detail="You do not own this order")
     if payload.status:
         order.status = payload.status
     if payload.delivery_status:
@@ -428,8 +507,13 @@ def logistics_route(origin: str, destination: str):
     }
 
 
+@app.get("/api/v1/me")
+def get_me(identity: dict = Depends(current_identity)):
+    return identity
+
+
 @app.get("/api/v1/dashboard")
-def dashboard(db: Session = Depends(get_db)):
+def dashboard(db: Session = Depends(get_db), identity: dict = Depends(current_identity)):
     farmer_count = db.scalar(select(func.count()).select_from(Farmer)) or 0
     buyer_count = db.scalar(select(func.count()).select_from(Buyer)) or 0
     order_count = db.scalar(select(func.count()).select_from(Order)) or 0

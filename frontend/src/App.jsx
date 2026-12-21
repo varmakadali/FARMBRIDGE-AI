@@ -13,9 +13,16 @@ const teluguNames = {
 }
 
 async function api(path, options = {}) {
+  let account = null
+  try { account = JSON.parse(localStorage.getItem('farmbridge_account') || 'null') } catch {}
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(account?.token ? { Authorization: `Bearer ${account.token}` } : {}),
+    ...(options.headers || {}),
+  }
   const response = await fetch(path, {
     ...options,
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    headers,
   })
   const body = await response.json().catch(() => ({}))
   if (!response.ok) throw new Error(body.detail || 'Request failed')
@@ -36,19 +43,25 @@ function App() {
   const [orders, setOrders] = useState([])
   const [insight, setInsight] = useState(null)
   const [notice, setNotice] = useState('')
+  const [account, setAccount] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('farmbridge_account') || 'null') } catch { return null }
+  })
+  const [authMode, setAuthMode] = useState('register')
 
   const loadMarketplace = async () => {
     setLoading(true)
     setError('')
     try {
-      const [listings, stats, orderRows] = await Promise.all([
-        api(`/api/v1/listings${query ? `?search=${encodeURIComponent(query)}` : ''}`),
-        api('/api/v1/dashboard'),
-        api('/api/v1/orders'),
-      ])
+      const listings = await api(`/api/v1/listings${query ? `?search=${encodeURIComponent(query)}` : ''}`)
       setCrops(listings)
-      setDashboard(stats)
-      setOrders(orderRows)
+      if (account) {
+        const [stats, orderRows] = await Promise.all([
+          api('/api/v1/dashboard'),
+          api('/api/v1/orders'),
+        ])
+        setDashboard(stats)
+        setOrders(orderRows)
+      }
       if (listings[0]) {
         setInsight(await api(`/api/v1/ai/prices/${encodeURIComponent(listings[0].name)}`))
       }
@@ -63,7 +76,7 @@ function App() {
   useEffect(() => {
     const timer = setTimeout(loadMarketplace, 300)
     return () => clearTimeout(timer)
-  }, [query])
+  }, [query, account])
 
   const filtered = useMemo(() => crops.filter((crop) => {
     const telugu = teluguNames[crop.name.toLowerCase().split(' ')[0]] || ''
@@ -73,8 +86,32 @@ function App() {
   const toggleSaved = (name) => setSaved((items) => items.includes(name) ? items.filter((item) => item !== name) : [...items, name])
 
   const openBuyerOrder = (crop) => {
+    if (!account) {
+      setNotice('Login as a buyer to place an order')
+      setModal('auth')
+      setAuthMode('login')
+      return
+    }
+    if (account.role !== 'buyer') {
+      setNotice('Only buyer accounts can place orders')
+      return
+    }
     setSelectedCrop(crop)
     setModal('order')
+  }
+
+  const openCropListing = () => {
+    if (!account) {
+      setNotice('Login as a farmer to list a crop')
+      setModal('auth')
+      setAuthMode('login')
+      return
+    }
+    if (account.role !== 'farmer') {
+      setNotice('Only farmer accounts can list crops')
+      return
+    }
+    setModal('crop')
   }
 
   const submitCrop = async (event) => {
@@ -115,11 +152,38 @@ function App() {
         ? await api('/api/v1/auth/farmer/register', { method: 'POST', body: JSON.stringify(payload) })
         : await api('/api/v1/auth/buyer/register', { method: 'POST', body: JSON.stringify(payload) })
       localStorage.setItem('farmbridge_account', JSON.stringify(account))
+      setAccount(account)
       setNotice(`${account.role || role} account ready`)
       setModal(null)
     } catch (requestError) {
       setNotice(requestError.message)
     }
+  }
+
+  const submitLogin = async (event) => {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    try {
+      const loggedIn = await api('/api/v1/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email: form.get('email'), password: form.get('password') }),
+      })
+      localStorage.setItem('farmbridge_account', JSON.stringify(loggedIn))
+      setAccount(loggedIn)
+      setNotice(`Logged in as ${loggedIn.role}`)
+      setModal(null)
+      await loadMarketplace()
+    } catch (requestError) {
+      setNotice(requestError.message)
+    }
+  }
+
+  const logout = () => {
+    localStorage.removeItem('farmbridge_account')
+    setAccount(null)
+    setDashboard(null)
+    setOrders([])
+    setNotice('Logged out')
   }
 
   const submitOrder = async (event) => {
@@ -129,7 +193,6 @@ function App() {
       await api('/api/v1/orders', {
         method: 'POST',
         body: JSON.stringify({
-          buyer_id: Number(form.get('buyer_id')),
           crop_id: selectedCrop.id,
           quantity_kg: Number(form.get('quantity_kg')),
         }),
@@ -155,7 +218,7 @@ function App() {
         <div className="header-actions">
           <button className="language" onClick={() => setLanguage(language === 'EN' ? 'TE' : 'EN')}><Languages size={16} />{language}<ChevronDown size={14} /></button>
           <button className="icon-button" aria-label="Notifications"><Bell size={19} /><span className="notification-dot" /></button>
-          <button className="profile-button" onClick={() => setModal('auth')}><span>FB</span><div><b>Join FarmBridge</b><small>Farmer / Buyer</small></div><ChevronDown size={15} /></button>
+          <button className="profile-button" onClick={() => account ? logout() : setModal('auth')}><span>{account ? account.name.slice(0, 2).toUpperCase() : 'FB'}</span><div><b>{account ? account.name : 'Join FarmBridge'}</b><small>{account ? `${account.role} · Logout` : 'Farmer / Buyer'}</small></div><ChevronDown size={15} /></button>
         </div>
       </header>
 
@@ -165,7 +228,7 @@ function App() {
             <p className="eyebrow">Direct farm marketplace</p>
             <h1>Fresh from nearby farms</h1>
           </div>
-          <button className="primary-button" onClick={() => setModal('crop')}>+ List a crop</button>
+          <button className="primary-button" onClick={openCropListing}>+ List a crop</button>
         </section>
 
         <section className="search-panel">
@@ -259,22 +322,33 @@ function App() {
                 </form>
               )}
               {modal === 'auth' && (
-                <form onSubmit={submitAuth} className="modal-form">
-                  <p className="eyebrow">Account</p><h2>Join FarmBridge</h2>
-                  <label>Account role<select name="role"><option value="buyer">Buyer</option><option value="farmer">Farmer</option></select></label>
-                  <label>Full name<input name="name" required /></label>
-                  <label>Email<input name="email" type="email" required /></label>
-                  <label>Password<input name="password" type="password" minLength="8" required /></label>
-                  <label>Location<input name="location" required /></label>
-                  <label>Phone<input name="phone" /></label>
-                  <button className="primary-button" type="submit">Create account</button>
-                </form>
+                <div>
+                  <div className="auth-tabs"><button className={authMode === 'register' ? 'selected' : ''} onClick={() => setAuthMode('register')}>Register</button><button className={authMode === 'login' ? 'selected' : ''} onClick={() => setAuthMode('login')}>Login</button></div>
+                  {authMode === 'register' ? (
+                    <form onSubmit={submitAuth} className="modal-form">
+                      <p className="eyebrow">Account</p><h2>Join FarmBridge</h2>
+                      <label>Account role<select name="role"><option value="buyer">Buyer</option><option value="farmer">Farmer</option></select></label>
+                      <label>Full name<input name="name" required /></label>
+                      <label>Email<input name="email" type="email" required /></label>
+                      <label>Password<input name="password" type="password" minLength="8" required /></label>
+                      <label>Location<input name="location" required /></label>
+                      <label>Phone<input name="phone" /></label>
+                      <button className="primary-button" type="submit">Create account</button>
+                    </form>
+                  ) : (
+                    <form onSubmit={submitLogin} className="modal-form">
+                      <p className="eyebrow">Secure login</p><h2>Welcome back</h2>
+                      <label>Email<input name="email" type="email" required /></label>
+                      <label>Password<input name="password" type="password" required /></label>
+                      <button className="primary-button" type="submit">Login</button>
+                    </form>
+                  )}
+                </div>
               )}
               {modal === 'order' && selectedCrop && (
                 <form onSubmit={submitOrder} className="modal-form">
                   <p className="eyebrow">Place order</p><h2>{selectedCrop.name}</h2>
                   <p className="order-summary">₹{selectedCrop.price_per_kg} per kg · {selectedCrop.quantity_kg} kg available</p>
-                  <label>Buyer ID<input name="buyer_id" type="number" min="1" required /></label>
                   <label>Quantity (kg)<input name="quantity_kg" type="number" min="0.1" step="0.1" required /></label>
                   <button className="primary-button" type="submit">Place order</button>
                 </form>
