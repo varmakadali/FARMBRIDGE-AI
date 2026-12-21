@@ -10,7 +10,9 @@ A direct farmer-to-consumer marketplace MVP built with React, Vite, FastAPI, SQL
 - Crop card and saved/favorite controls
 - Market-price insight panel
 - FastAPI health check
-- SQLite-backed crop and farmer records
+- SQLite-backed crop, farmer, buyer, and order records
+- Buyer registration and stock-aware order placement
+- Real database row counts for dashboard metrics
 - Average crop-price and suggested-price range endpoints
 - Demo marketplace dashboard metrics
 
@@ -75,8 +77,10 @@ docker compose up --build
 | GET | `/api/v1/health` | Health check |
 | GET | `/api/v1/listings` | Search and list crops |
 | POST | `/api/v1/listings` | Create a crop listing |
+| POST | `/api/v1/buyers` | Register a buyer |
+| POST | `/api/v1/orders` | Place an order and reduce available crop stock |
 | GET | `/api/v1/prices/{crop}` | Get demo average and suggested price range |
-| GET | `/api/v1/dashboard` | Get demo marketplace metrics |
+| GET | `/api/v1/dashboard` | Get real marketplace row counts and inventory totals |
 
 Example listing request:
 
@@ -93,6 +97,7 @@ Example listing request:
 ## Current limitations
 
 - Frontend crop cards use demo data rather than live backend listings.
+- The order endpoint does not yet add authentication or payment processing.
 - No authentication or payment flow is implemented.
 - Market prices and dashboard metrics are demo values.
 - Set `DATABASE_URL` to use a PostgreSQL connection instead of SQLite.
