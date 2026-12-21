@@ -13,6 +13,9 @@ class Farmer(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     location: Mapped[str] = mapped_column(String(200), nullable=False)
+    email: Mapped[str] = mapped_column(String(254), nullable=False, unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    phone: Mapped[str] = mapped_column(String(30), nullable=True)
     crops: Mapped[list["Crop"]] = relationship(back_populates="farmer")
 
 
@@ -22,6 +25,9 @@ class Buyer(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     email: Mapped[str] = mapped_column(String(254), nullable=False, unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    phone: Mapped[str] = mapped_column(String(30), nullable=True)
+    location: Mapped[str] = mapped_column(String(200), nullable=True)
     orders: Mapped[list["Order"]] = relationship(back_populates="buyer")
 
 
@@ -48,6 +54,8 @@ class Order(Base):
     price_per_kg: Mapped[float] = mapped_column(Float, nullable=False)
     total_price: Mapped[float] = mapped_column(Float, nullable=False)
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="placed")
+    delivery_status: Mapped[str] = mapped_column(String(30), nullable=False, default="pending")
+    payment_status: Mapped[str] = mapped_column(String(30), nullable=False, default="pending")
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow)
     buyer: Mapped[Buyer] = relationship(back_populates="orders")
     crop: Mapped[Crop] = relationship(back_populates="orders")

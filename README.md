@@ -11,8 +11,11 @@ A direct farmer-to-consumer marketplace MVP built with React, Vite, FastAPI, SQL
 - Market-price insight panel
 - FastAPI health check
 - SQLite-backed crop, farmer, buyer, and order records
-- Buyer registration and stock-aware order placement
-- Real database row counts for dashboard metrics
+- Farmer and buyer registration with password-based login
+- Stock-aware order placement and order/delivery/payment status updates
+- Live React marketplace integration
+- Database row counts and inventory dashboard metrics
+- Price, demand, buyer matching, logistics, crop-inspection, and Telugu assistant API foundations
 - Average crop-price and suggested-price range endpoints
 - Demo marketplace dashboard metrics
 
@@ -78,7 +81,18 @@ docker compose up --build
 | GET | `/api/v1/listings` | Search and list crops |
 | POST | `/api/v1/listings` | Create a crop listing |
 | POST | `/api/v1/buyers` | Register a buyer |
+| POST | `/api/v1/auth/farmer/register` | Register a farmer account |
+| POST | `/api/v1/auth/buyer/register` | Register a buyer account |
+| POST | `/api/v1/auth/login` | Login as farmer or buyer |
 | POST | `/api/v1/orders` | Place an order and reduce available crop stock |
+| GET | `/api/v1/orders` | List orders |
+| PATCH | `/api/v1/orders/{order_id}/status` | Update order, delivery, or payment status |
+| GET | `/api/v1/ai/prices/{crop}` | Database-backed price intelligence |
+| GET | `/api/v1/ai/demand/{crop}` | Demand forecast baseline |
+| GET | `/api/v1/ai/matches/{crop_id}` | Rank registered buyers for a crop |
+| POST | `/api/v1/ai/crop-inspection` | Crop inspection service interface |
+| POST | `/api/v1/ai/assistant` | Telugu and English assistant fallback |
+| GET | `/api/v1/logistics/route` | Logistics routing response interface |
 | GET | `/api/v1/prices/{crop}` | Get demo average and suggested price range |
 | GET | `/api/v1/dashboard` | Get real marketplace row counts and inventory totals |
 
@@ -96,8 +110,9 @@ Example listing request:
 
 ## Current limitations
 
-- Frontend crop cards use demo data rather than live backend listings.
-- The order endpoint does not yet add authentication or payment processing.
+- The production CV module requires trained model weights and an image upload/inference service.
+- Live demand, matching, routing, and assistant quality improve when real datasets and providers are configured.
+- Payment processing requires a provider integration and credentials.
 - No authentication or payment flow is implemented.
 - Market prices and dashboard metrics are demo values.
 - Set `DATABASE_URL` to use a PostgreSQL connection instead of SQLite.
